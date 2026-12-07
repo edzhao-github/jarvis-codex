@@ -52,6 +52,18 @@ test("STOP suppresses transcript-tail handoffs and interrupts late turns", () =>
   assert.match(backend, /"turn\/interrupt"/);
 });
 
+test("closing silences Voice before hiding the window or waiting on the server", () => {
+  assert.match(frontend, /function stopDirectVoice\(\) \{[^]*?cleanupPeer\(\);[^]*?await invoke<DirectVoice>\("stop_codex_voice"\)/);
+  assert.match(frontend, /onCloseRequested\(async \(event\) => \{[^]*?stopDirectVoice\(\)[^]*?await currentWindow\.hide\(\)/);
+});
+
+test("a new Voice connection waits for user input and keeps the microphone live during replies", () => {
+  assert.match(frontend, /voiceAudio\.muted = !voiceHasUserInput \|\| mapReplyMuted/);
+  assert.match(frontend, /params\?\.role === "user"\) allowVoiceReply\(\)/);
+  assert.match(frontend, /const enabled = !voiceStartInFlight && now >= mapSpeechStartUntil/);
+  assert.doesNotMatch(frontend, /microphoneHoldUntil/);
+});
+
 test("text input can join the active Voice conversation", () => {
   assert.match(frontend, /append_codex_voice_text/);
   assert.match(backend, /"thread\/realtime\/appendText"/);
@@ -91,4 +103,14 @@ test("wake activates the macOS app before focusing the Jarvis window", () => {
   assert.match(backend, /set_always_on_top\(true\)/);
   assert.match(backend, /set_always_on_top\(false\)/);
   assert.match(backend, /raise_jarvis_window\(&app\)/);
+});
+
+// A custom realtime prompt replaces Codex's delegation instructions.
+test("Wiki voice instructions extend the default realtime prompt", () => {
+  const start = backend.slice(backend.indexOf("async fn start_codex_voice"), backend.indexOf("async fn stop_codex_voice"));
+  assert.doesNotMatch(start, /"prompt":/);
+  assert.match(start, /"initialItems": initial_items/);
+  assert.match(start, /"role": "developer"/);
+  assert.match(start, /reference_instructions/);
+  assert.doesNotMatch(start, /params\["voice"\]/);
 });

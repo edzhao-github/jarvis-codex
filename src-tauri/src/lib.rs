@@ -833,7 +833,7 @@ async fn terminate_runtime(state: &AppState) -> Result<(), String> {
 const MAP_DISABLED_INSTRUCTIONS: &str = "The in-app map and navigation are temporarily unavailable. For a request to open the in-app map or start navigation, explain that it is unavailable. Answer ordinary questions normally. Do not emit JARVIS_MAP actions.";
 
 const WIKI_QUERY_INSTRUCTIONS: &str = "根据用户问题的意思判断是否需要查已入库的个人或家庭知识，包含明确查 Wiki 的请求和承接上文的追问。通用问题按正常流程回答。查询时先用 --wiki-read index.md 读总索引，根据标题和摘要选择相关页面，再通过 --wiki-read '索引中相对于 Wiki 的页面路径' 读正文，必要时读取关联页。涉及用户本人或个性化建议时，仅查和问题相关的资料；档案字段用专用 --wiki-profile-section 按章读取。用户当前明确说明优先；档案地址或作息不能证明实时位置。索引不足以定位时，用 --wiki-search '关键词' 辅助定位，可换用同义词或更短的词；根据正文作答，附实际读到的 Wiki 路径。资料不完整时说明 Wiki 已记录的范围，区分没有记录与读取失败。查询只使用当前工作区的 Wiki 与档案读取命令。不要查 Raw、模型自身的记忆、其他工作区或网页，也不要修改 Wiki 或把本地内容交给其他工具或服务。";
-const WIKI_VOICE_INSTRUCTIONS: &str = "当用户明确要求查 Wiki，或问题依赖已保存的资料（含承接上文的追问）时，按语义委托后台 Codex，让它先读 Wiki 总索引并核对相关正文。等待后台结果再回答，简短说出所依据的页面。通用问题照常回答。";
+const WIKI_VOICE_INSTRUCTIONS: &str = "你通过后台 Codex 查询当前工作区的本地 Wiki。凡是依赖用户本人、家庭、过去经历、已存偏好、工作、学习、健康或设备记录的问题，以及明确查 Wiki 和延续这些话题的追问，必须先调用后台 Codex 工具，将用户原问题及必要的对话上下文交给它核对。后台会先读总索引，再读取相关正文。委托任务必须要求返回实际查阅的页面路径和依据。等待本次查询返回后再回答；只有后台确认已经查阅相关页面且缺少记录，才能说明缺少记录。查询失败时说明查询失败。历史聊天里的旧答案和你自身印象不能替代本次 Wiki 查询。请直接发起工具调用，不能仅口头说会查询或让用户重新提供已经存过的资料。普通通用问题照常回答。";
 
 async fn ensure_runtime(
     app: AppHandle,
@@ -885,7 +885,9 @@ async fn ensure_runtime(
         "cwd": cwd,
         "approvalPolicy": profile.approval_policy,
         "sandbox": profile.sandbox,
-        "developerInstructions": MAP_DISABLED_INSTRUCTIONS,
+        "developerInstructions": format!(
+            "{MAP_DISABLED_INSTRUCTIONS}\n当前工作目录为 {cwd}。Wiki 本地查询可执行文件为 {executable:?}，将完整路径作为一个 shell 参数。\n{reference_instructions}"
+        ),
         "baseInstructions": format!(
             "{}\n{}\n在当前线程的 cwd 调用可执行文件 {:?}，用 --wiki-profile-section '章节标题' 读取一章，或用 --wiki-profile-section --list 查看章节。命令路径作为一个 shell 参数。收到章节后只用回答所需的内容。\nWiki 查询使用同一可执行文件。{reference_instructions}",
             personality,
@@ -1110,7 +1112,6 @@ async fn start_codex_voice(
     thread_id: Option<String>,
     permission_mode: PermissionMode,
     sdp: String,
-    voice: Option<String>,
 ) -> Result<DirectVoiceInfo, String> {
     let _voice = state.voice_transition.lock().await;
     if !sdp.starts_with("v=0") {
@@ -1134,9 +1135,13 @@ async fn start_codex_voice(
             "涉及个人档案时，委托后台按需查阅当前工作区的本地档案，等结果再作答。"
         };
     if runtime.voice_active.load(Ordering::SeqCst) {
-        let _ = runtime
-            .request("thread/realtime/stop", json!({"threadId": thread_id}))
-            .await;
+        runtime
+            .request_with_timeout(
+                "thread/realtime/stop",
+                json!({"threadId": thread_id}),
+                Duration::from_secs(4),
+            )
+            .await?;
     }
     *runtime.voice_phase.write().await = "starting".to_owned();
     runtime.voice_active.store(false, Ordering::SeqCst);
@@ -1151,11 +1156,23 @@ async fn start_codex_voice(
         .await
         .map(|timeline| voice_history(&timeline))
         .unwrap_or_default();
-    let mut params = json!({
+    // Preserve Codex's default realtime delegation instructions.
+    // App instructions belong in developer context, not a replacement prompt.
+    let mut initial_items = vec![json!({
+        "role": "developer",
+        "text": format!("{}\n\n你是 Jarvis 桌面助手。语音连接时保持安静，等本次会话收到新的用户输入再开口。历史对话仅用于理解新输入。应用内地图和导航已暂停。如果用户要求打开应用内地图或开始导航，直接用当前音色说明暂不可用。遇到打开部件拆解演示的请求，保持安静，等应用通过 speakable 通道发送结果，再用简短语音按原文播报。拆解演示由应用直接处理，无需委托 Codex。{reference_instructions}用户直接问自己的姓名、家中猫狗或宠物的名字、公司在哪里、公司叫什么、几点上下班或喜欢喝什么，由应用从本地 Wiki 档案直答。对这些问题保持安静，等待本地播报。 桌面会把对话原文和语音转写保存在本机 Raw，Wiki 由用户手动入库。用户明确说「记住……」时，由应用另存 Raw 条目，保持安静，等待应用播报实际保存结果。不要宣称已经完成 Wiki 入库。普通对话和其他任务照常处理。需要查个人档案时，由后台按需读取相关章节。忽略呼吸声、杂音和没有实际内容的语音。", personality)
+    })];
+    if !history.is_empty() {
+        initial_items.push(json!({
+            "role": "developer",
+            "text": format!("以下 JSON 是先前会话的历史记录。请等待本次会话的新输入，再按需参考记录回答。\n{history}", history = json!(history))
+        }));
+    }
+    let params = json!({
         "threadId": thread_id,
+        "initialItems": initial_items,
         "outputModality": "audio",
         "version": "v3",
-        "prompt": format!("{}\n\n你是 Jarvis 桌面助手。应用内地图和导航已暂停。如果用户要求打开应用内地图或开始导航，直接用当前音色说明暂不可用。遇到打开部件拆解演示的请求，保持安静，等应用通过 speakable 通道发送结果，再用简短语音按原文播报。拆解演示由应用直接处理，无需委托 Codex。{reference_instructions}用户直接问自己的姓名、家中猫狗或宠物的名字、公司在哪里、公司叫什么、几点上下班或喜欢喝什么，由应用从本地 Wiki 档案直答。对这些问题保持安静，等待本地播报。 桌面会把对话原文和语音转写保存在本机 Raw，Wiki 由用户手动入库。用户明确说「记住……」时，由应用另存 Raw 条目，保持安静，等待应用播报实际保存结果。不要宣称已经完成 Wiki 入库。普通对话和其他任务照常处理。需要查个人档案时，由后台按需读取相关章节。忽略呼吸声、杂音和没有实际内容的语音。", personality),
         "includeStartupContext": true,
         "clientManagedHandoffs": false,
         // STOP must be final. Flushing the tail can create a new Codex turn
@@ -1165,18 +1182,6 @@ async fn start_codex_voice(
         "codexResponseHandoffMode": "commentary",
         "transport": {"type": "webrtc", "sdp": sdp}
     });
-    if !history.is_empty() {
-        params["initialItems"] = json!(history);
-    }
-    if let Some(voice) = voice {
-        const SUPPORTED: &[&str] = &[
-            "alloy", "arbor", "ash", "ballad", "breeze", "cedar", "coral", "cove", "echo", "ember",
-            "juniper", "maple", "marin", "sage", "shimmer", "sol", "spruce", "vale", "verse",
-        ];
-        if SUPPORTED.contains(&voice.as_str()) {
-            params["voice"] = Value::String(voice);
-        }
-    }
     if let Err(error) = runtime
         .request_with_timeout("thread/realtime/start", params, Duration::from_secs(12))
         .await
@@ -1255,27 +1260,6 @@ async fn speak_map_failure(state: State<'_, AppState>, text: String) -> Result<(
 }
 
 #[tauri::command]
-async fn apply_voice_personality(state: State<'_, AppState>) -> Result<(), String> {
-    let _voice = state.voice_transition.lock().await;
-    let runtime = runtime(&state).await?;
-    let thread_id = runtime.thread().await?;
-    let personality = user_profile::personality(&runtime.workspace)?;
-    runtime
-        .request_with_timeout(
-            "thread/realtime/appendText",
-            json!({
-                "threadId": thread_id,
-                "role": "developer",
-                "text": format!("从下一条用户消息起，按下列喵维斯设定交流。现在请等待用户说话。\n\n{personality}")
-            }),
-            Duration::from_secs(4),
-        )
-        .await
-        .map(|_| ())
-        .map_err(|error| format!("语音设定加载失败：{error}"))
-}
-
-#[tauri::command]
 async fn append_codex_voice_text(state: State<'_, AppState>, text: String) -> Result<(), String> {
     let text = text.trim();
     if text.is_empty() {
@@ -1321,7 +1305,8 @@ async fn stop_all(state: State<'_, AppState>) -> Result<(), String> {
     // turn that starts just after realtime/stop is interrupted as well.
     let mut interrupted_turn: Option<String> = None;
     for _ in 0..6 {
-        if let Some(turn_id) = runtime.active_turn.read().await.clone() {
+        let active_turn = runtime.active_turn.read().await.clone();
+        if let Some(turn_id) = active_turn {
             if interrupted_turn.as_deref() != Some(turn_id.as_str()) {
                 let _ = runtime
                     .request(
@@ -1507,7 +1492,6 @@ pub fn run() {
             archive_local_chat,
             start_codex_voice,
             stop_codex_voice,
-            apply_voice_personality,
             append_codex_voice_text,
             send_text,
             stop_all,

@@ -81,6 +81,9 @@ let assistantTranscriptBuffer = "";
 let agentMessageBuffer = "";
 let voiceStartInFlight = false;
 let voiceStartAbort: AbortController | null = null;
+let voiceStartRequest: Promise<DirectVoice> | null = null;
+let voiceStopRequest: Promise<void> | null = null;
+let voiceHasUserInput = false;
 let recoverableColdStartError = false;
 const voiceAudio = new Audio();
 voiceAudio.autoplay = true;
@@ -89,7 +92,6 @@ let mapMuteUntil = 0;
 let mapLookupPending = false;
 let mapPromptQueue: { text: string; readyAt: number } | null = null;
 let lastRemoteSpeech = -Infinity;
-let microphoneHoldUntil = 0;
 let mapSpeechStartUntil = 0;
 let activeMapKey = "";
 let mapContext: MapIntent | null = null;
@@ -382,7 +384,7 @@ function playMapPrompt(text: string) {
 function syncMicrophone(now = performance.now()) {
   const track = microphoneStream?.getAudioTracks()[0];
   if (!track) return;
-  const enabled = !voiceStartInFlight && now >= Math.max(microphoneHoldUntil, mapSpeechStartUntil);
+  const enabled = !voiceStartInFlight && now >= mapSpeechStartUntil;
   if (track.enabled !== enabled) track.enabled = enabled;
 }
 
@@ -544,7 +546,13 @@ function muteMapReply() {
 
 function clearMapMute() {
   mapReplyMuted = false;
-  voiceAudio.muted = false;
+  voiceAudio.muted = !voiceHasUserInput;
+}
+
+function allowVoiceReply() {
+  if (!peer || voiceHasUserInput) return;
+  voiceHasUserInput = true;
+  if (!mapReplyMuted) voiceAudio.muted = false;
 }
 
 if (city && cityView) {
@@ -961,10 +969,7 @@ function updateAudioMeters() {
       clearMapMute();
     }
     const speakerLevel = voiceAudio.muted ? 0 : remoteLevel;
-    if (speakerLevel > .045) {
-      microphoneHoldUntil = Math.max(microphoneHoldUntil, now + 900);
-      mapSpeechStartUntil = 0;
-    }
+    if (speakerLevel > .045) mapSpeechStartUntil = 0;
     syncMicrophone(now);
     state.level = Math.max(state.level * .75, analyserLevel(microphoneAnalyser), speakerLevel);
     if (speakerLevel > .08) lastSpeakerActivity = now;
@@ -1000,6 +1005,7 @@ async function handle(message: Message) {
     approvalId = message.id; $("#approval-copy").textContent = `Codex 请求：${message.method}`; approval.showModal(); return;
   }
   const method = message.method, params = message.params;
+  if (method?.startsWith("thread/realtime/") && !peer) return;
   if (method === "thread/realtime/sdp") {
     const connection = peer;
     if (!connection || !params?.sdp) return;
@@ -1026,9 +1032,7 @@ async function handle(message: Message) {
   } else if (method === "thread/realtime/transcript/delta") {
     const delta = typeof params?.delta === "string" ? params.delta : "";
     if (params?.role === "assistant") {
-      if (mapReplyMuted || hasMapFailure()) return;
-      microphoneHoldUntil = performance.now() + 900;
-      syncMicrophone();
+      if (!voiceHasUserInput || mapReplyMuted || hasMapFailure()) return;
       assistantTranscriptBuffer += delta;
       response.textContent = assistantTranscriptBuffer;
       if (!state.agentWorking && !state.manualStop && state.mode === "listening") {
@@ -1036,6 +1040,7 @@ async function handle(message: Message) {
         setMode("speaking");
       }
     } else {
+      if (params?.role === "user" && delta.trim()) allowVoiceReply();
       userTranscriptBuffer += delta;
       transcript.textContent = userTranscriptBuffer;
       if (!state.agentWorking) setMode("listening");
@@ -1043,12 +1048,13 @@ async function handle(message: Message) {
   } else if (method === "thread/realtime/transcript/done") {
     const text = typeof params?.text === "string" ? params.text.trim() : "";
     if (params?.role === "assistant") {
-      if (text && !mapReplyMuted && !hasMapFailure()) response.textContent = text;
+      if (text && voiceHasUserInput && !mapReplyMuted && !hasMapFailure()) response.textContent = text;
       assistantTranscriptBuffer = "";
     } else {
       const utterance = text || userTranscriptBuffer.trim();
       userTranscriptBuffer = "";
       if (utterance) {
+        if (params?.role === "user") allowVoiceReply();
         transcript.textContent = utterance;
         triggerCharacterAction("acknowledge");
         if (params?.role === "user") void handleSpokenCommand(utterance);
@@ -1180,7 +1186,7 @@ function cleanupPeer() {
   ++intentRevision;
   mapPromptQueue = null;
   lastRemoteSpeech = -Infinity;
-  microphoneHoldUntil = 0;
+  voiceHasUserInput = false;
   mapSpeechStartUntil = 0;
   userTranscriptBuffer = "";
   assistantTranscriptBuffer = "";
@@ -1239,7 +1245,7 @@ async function startDirectVoice({ coldStart = false } = {}) {
     }, FORMATION_DURATION);
     return;
   }
-  if (voiceStartInFlight || peer || state.directVoice?.voiceActive) return;
+  if (voiceStartInFlight || voiceStopRequest || peer || state.directVoice?.voiceActive) return;
   voiceStartInFlight = true;
   const controller = new AbortController();
   voiceStartAbort = controller;
@@ -1287,6 +1293,7 @@ async function startDirectVoice({ coldStart = false } = {}) {
         connection.ontrack = (event) => {
           if (peer !== connection || event.track.kind !== "audio") return;
           remoteStream = event.streams[0] ?? new MediaStream([event.track]);
+          voiceAudio.muted = !voiceHasUserInput || mapReplyMuted;
           voiceAudio.srcObject = remoteStream;
           attachAnalyser(remoteStream, "remote");
           void audioContext?.resume().catch(() => {});
@@ -1303,19 +1310,18 @@ async function startDirectVoice({ coldStart = false } = {}) {
         if (!sdp) throw new Error("WebRTC 未生成 SDP offer");
 
         requestedVoice = true;
-        const info = await invoke<DirectVoice>("start_codex_voice", {
+        voiceStartRequest = invoke<DirectVoice>("start_codex_voice", {
           cwd: workspace,
           threadId: savedThreadId(),
           permissionMode,
           sdp,
-          voice: "cove",
         });
+        const info = await voiceStartRequest.finally(() => { voiceStartRequest = null; });
         voiceStarted = true;
         controller.signal.throwIfAborted();
         if (peer !== connection) throw new VoiceConnectionError("实时语音会话提前结束");
         if (!state.directVoice?.voiceActive) updateVoiceInfo(info);
         await waitForVoiceTransport(connection, controller.signal);
-        await invoke("apply_voice_personality");
         controller.signal.throwIfAborted();
         if (peer !== connection || connection.connectionState !== "connected") {
           throw new VoiceConnectionError("实时语音会话提前结束");
@@ -1367,20 +1373,29 @@ async function startDirectVoice({ coldStart = false } = {}) {
   }
 }
 
-async function stopDirectVoice() {
-  const stoppingStartup = voiceStartInFlight;
+function stopDirectVoice() {
+  if (voiceStopRequest) return voiceStopRequest;
   voiceStartAbort?.abort();
-  try {
-    const info = await invoke<DirectVoice>("stop_codex_voice");
-    updateVoiceInfo(info);
-  } finally {
-    cleanupPeer();
-    if (stoppingStartup && !state.manualStop) {
-      setMode("ready");
-      response.textContent = "语音连接已取消。";
-      await armWakeListener();
-    }
+  cleanupPeer();
+  if (state.directVoice?.voiceActive) {
+    updateVoiceInfo({ ...state.directVoice, voiceActive: false, phase: "stopping" });
   }
+  if (!state.manualStop) {
+    setMode(state.agentWorking ? "working" : "ready");
+    response.textContent = "语音已停止。";
+  }
+  const starting = voiceStartRequest;
+  voiceStopRequest = (async () => {
+    // Stop the server session after any already-issued start request.
+    await starting?.catch(() => {});
+    updateVoiceInfo(await invoke<DirectVoice>("stop_codex_voice"));
+  })().finally(() => {
+    voiceStopRequest = null;
+    if (state.directVoice?.phase === "stopping") {
+      updateVoiceInfo({ ...state.directVoice, phase: "closed" });
+    }
+  });
+  return voiceStopRequest;
 }
 
 function releaseIdleRuntime() {
@@ -1398,11 +1413,11 @@ if (currentWindow) {
   await listen<Message>("codex-event", ({ payload }) => void handle(payload));
   await currentWindow.onCloseRequested(async (event) => {
     event.preventDefault();
+    const stopping = voiceInUse() || voiceStopRequest
+      ? stopDirectVoice().catch(console.warn)
+      : null;
     await currentWindow.hide();
-    if (voiceStartInFlight || state.directVoice?.voiceActive || peer) {
-      cleanupPeer();
-      try { await stopDirectVoice(); } catch (error) { console.warn(error); }
-    }
+    await stopping;
     await armWakeListener();
     releaseIdleRuntime();
   });
@@ -1459,6 +1474,7 @@ $("#command-form").addEventListener("submit", async (event) => {
   }
   state.manualStop = false;
   transcript.textContent = text;
+  allowVoiceReply();
   if (handleAnatomy(text)) return;
   const revision = beginUserCommand(text);
   if (revision === null) return;
@@ -1517,8 +1533,10 @@ mic.addEventListener("click", () => {
     setMode("ready");
     return;
   }
-  if (voiceStartInFlight || state.directVoice?.voiceActive || peer) void stopDirectVoice();
-  else void startDirectVoice();
+  if (voiceStopRequest) return;
+  if (voiceInUse()) {
+    void stopDirectVoice().catch(console.warn).finally(() => armWakeListener());
+  } else void startDirectVoice();
 });
 $("#stop").addEventListener("click", async () => {
   triggerCharacterAction("error", 700);
@@ -1532,7 +1550,7 @@ $("#stop").addEventListener("click", async () => {
   state.agentWorking = false;
   for (const role of ["orchestrator", "developer", "researcher", "reviewer"]) setWorker(role, "Interrupted", false);
   if (!currentWindow) return;
-  if (voiceStartInFlight || state.directVoice?.voiceActive || peer) {
+  if (voiceInUse() || voiceStopRequest) {
     try { await stopDirectVoice(); } catch { /* task interruption still continues */ }
   }
   await invoke("stop_all");
@@ -1559,7 +1577,7 @@ $("#new-thread").addEventListener("click", async () => {
   settings.close();
   response.textContent = "正在结束当前任务并创建新的 Codex thread…";
   try {
-    if (voiceStartInFlight || state.directVoice?.voiceActive || peer) {
+    if (voiceInUse() || voiceStopRequest) {
       try { await stopDirectVoice(); } catch { cleanupPeer(); }
     }
     try { await invoke("stop_all"); } catch { /* no active runtime */ }
@@ -1614,7 +1632,7 @@ $("#save-settings").addEventListener("click", async () => {
   }
   if (nextPermission !== permissionMode) {
     state.manualStop = true;
-    if (voiceStartInFlight || state.directVoice?.voiceActive || peer) {
+    if (voiceInUse() || voiceStopRequest) {
       try { await stopDirectVoice(); } catch { cleanupPeer(); }
     }
     try { await invoke("stop_all"); } catch { /* no active runtime */ }
