@@ -60,8 +60,17 @@ test("closing silences Voice before hiding the window or waiting on the server",
 test("a new Voice connection waits for user input and keeps the microphone live during replies", () => {
   assert.match(frontend, /voiceAudio\.muted = !voiceHasUserInput \|\| mapReplyMuted/);
   assert.match(frontend, /params\?\.role === "user"\) allowVoiceReply\(\)/);
-  assert.match(frontend, /const enabled = !voiceStartInFlight && now >= mapSpeechStartUntil/);
+  assert.match(frontend, /const enabled = !microphoneMuted && !voiceStartInFlight && now >= mapSpeechStartUntil/);
   assert.doesNotMatch(frontend, /microphoneHoldUntil/);
+});
+
+test("the microphone button toggles audio input without restarting Voice", () => {
+  const handler = frontend.match(/mic\.addEventListener\("click", \(\) => \{([^]*?)\n\}\);/)?.[1];
+  assert.ok(handler);
+  assert.match(handler, /microphoneMuted = !microphoneMuted/);
+  assert.match(handler, /mic\.setAttribute\("aria-pressed", String\(microphoneMuted\)\)/);
+  assert.match(handler, /syncMicrophone\(\)/);
+  assert.doesNotMatch(handler, /startDirectVoice|stopDirectVoice|cleanupPeer/);
 });
 
 test("text input can join the active Voice conversation", () => {

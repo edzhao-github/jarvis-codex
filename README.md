@@ -169,7 +169,7 @@ npm run build
 Expected outputs:
 
 - `src-tauri/target/release/bundle/macos/Jarvis Codex.app`
-- `src-tauri/target/release/bundle/dmg/Jarvis Codex_0.2.0_aarch64.dmg`
+- `src-tauri/target/release/bundle/dmg/Jarvis Codex_0.2.2_aarch64.dmg`
 
 The build script creates and signs `JarvisWakeListener.app`. The generated app
 bundle is not committed to Git.

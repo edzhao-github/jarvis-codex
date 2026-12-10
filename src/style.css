@@ -61,6 +61,8 @@ html.visual-preview.transparency-grid,html.visual-preview.transparency-grid body
 .control span{position:absolute;inset:0;display:grid;place-items:center;width:100%;height:100%;margin:0;line-height:0;transform:none}
 .control svg{display:block;width:29px;height:29px;margin:0;overflow:visible}
 .mic svg{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.mic-slash{display:none}
+.mic[aria-pressed=true] .mic-slash{display:inline}
 .stop svg{width:27px;height:27px}
 .stop .stop-mark{fill:#ff5b51;stroke:#ff827b;stroke-width:.65;filter:drop-shadow(0 0 3px #ff493e)}
 .control b,.control small{display:none}

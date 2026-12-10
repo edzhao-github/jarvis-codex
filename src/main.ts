@@ -67,6 +67,7 @@ let permissionMode = storedPermissionMode();
 const savedThreadId = () => localStorage.getItem(`${THREAD_KEY_PREFIX}${workspace}`);
 let peer: RTCPeerConnection | null = null;
 let microphoneStream: MediaStream | null = null;
+let microphoneMuted = false;
 let remoteStream: MediaStream | null = null;
 let audioContext: AudioContext | null = null;
 let pendingTextCommands = 0;
@@ -176,7 +177,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
   </section>
   <footer class="controls">
     <div class="quick-actions" aria-label="快捷指令">${shortcuts.map(([label, prompt]) => `<button type="button" data-prompt="${prompt}">${label}</button>`).join("")}</div>
-    <button id="mic" class="control mic" type="button" aria-label="切换语音" title="切换语音"><span aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="8.25" y="3" width="7.5" height="11.5" rx="3.75"></rect><path d="M5.5 11.25v.75a6.5 6.5 0 0 0 13 0v-.75M12 18.5V22M8.75 22h6.5"></path></svg></span></button>
+    <button id="mic" class="control mic" type="button" aria-label="麦克风静音" aria-pressed="false" title="静音麦克风"><span aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="8.25" y="3" width="7.5" height="11.5" rx="3.75"></rect><path d="M5.5 11.25v.75a6.5 6.5 0 0 0 13 0v-.75M12 18.5V22M8.75 22h6.5"></path><path class="mic-slash" d="M3 3l18 18"></path></svg></span></button>
     <form id="command-form" class="command"><input id="command-input" aria-label="文字指令" placeholder="说「Hey Jarvis」，或在这里打字" autocomplete="off"><button type="submit" aria-label="发送指令" title="发送指令">↵</button></form>
     <button id="stop" class="control stop" type="button" aria-label="停止语音和任务" title="停止语音和任务"><span aria-hidden="true"><svg viewBox="0 0 24 24"><rect class="stop-mark" x="6.5" y="6.5" width="11" height="11" rx="1.8"></rect></svg></span></button>
   </footer>
@@ -384,7 +385,7 @@ function playMapPrompt(text: string) {
 function syncMicrophone(now = performance.now()) {
   const track = microphoneStream?.getAudioTracks()[0];
   if (!track) return;
-  const enabled = !voiceStartInFlight && now >= mapSpeechStartUntil;
+  const enabled = !microphoneMuted && !voiceStartInFlight && now >= mapSpeechStartUntil;
   if (track.enabled !== enabled) track.enabled = enabled;
 }
 
@@ -1238,13 +1239,6 @@ async function acquireMicrophone(coldStart: boolean) {
 }
 
 async function startDirectVoice({ coldStart = false } = {}) {
-  if (!currentWindow) {
-    setMode("voice-starting");
-    window.setTimeout(() => {
-      if (state.mode === "voice-starting") setMode("listening");
-    }, FORMATION_DURATION);
-    return;
-  }
   if (voiceStartInFlight || voiceStopRequest || peer || state.directVoice?.voiceActive) return;
   voiceStartInFlight = true;
   const controller = new AbortController();
@@ -1331,7 +1325,7 @@ async function startDirectVoice({ coldStart = false } = {}) {
           void stopDirectVoice().catch(() => {}).finally(async () => {
             if (state.manualStop || peer) return;
             setMode("degraded");
-            response.textContent = "实时语音网络连接断开，点麦克风可以重连。";
+            response.textContent = "实时语音网络连接断开。说“嗨 Jarvis”重新开启语音。";
             await armWakeListener();
           });
         };
@@ -1356,7 +1350,7 @@ async function startDirectVoice({ coldStart = false } = {}) {
     setMode("listening");
     triggerCharacterAction("acknowledge");
     setWorker("orchestrator", "Official Voice online");
-    response.textContent = "Codex 官方 Voice 已上线。你现在可以直接和 Jarvis 对话。";
+    response.textContent = "Codex 官方 Voice 已上线。";
   } catch (error) {
     cleanupPeer();
     if (controller.signal.aborted) return;
@@ -1529,14 +1523,10 @@ $("#command-form").addEventListener("submit", async (event) => {
   }
 });
 mic.addEventListener("click", () => {
-  if (!currentWindow && ["voice-starting", "listening", "speaking"].includes(state.mode)) {
-    setMode("ready");
-    return;
-  }
-  if (voiceStopRequest) return;
-  if (voiceInUse()) {
-    void stopDirectVoice().catch(console.warn).finally(() => armWakeListener());
-  } else void startDirectVoice();
+  microphoneMuted = !microphoneMuted;
+  mic.setAttribute("aria-pressed", String(microphoneMuted));
+  mic.title = microphoneMuted ? "取消麦克风静音" : "静音麦克风";
+  syncMicrophone();
 });
 $("#stop").addEventListener("click", async () => {
   triggerCharacterAction("error", 700);

@@ -159,7 +159,7 @@ npm run build
 预期产物：
 
 - `src-tauri/target/release/bundle/macos/Jarvis Codex.app`
-- `src-tauri/target/release/bundle/dmg/Jarvis Codex_0.2.0_aarch64.dmg`
+- `src-tauri/target/release/bundle/dmg/Jarvis Codex_0.2.2_aarch64.dmg`
 
 构建脚本会生成并签名 `JarvisWakeListener.app`，生成的 app bundle 不进入 Git。
 
