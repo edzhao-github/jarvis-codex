@@ -1,0 +1,229 @@
+{
+  "main": {
+    "id": "14eff5bced305234",
+    "type": "split",
+    "children": [
+      {
+        "id": "c7e6d12a0a1a149d",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "25151c346ab96db2",
+            "type": "leaf",
+            "state": {
+              "type": "markdown",
+              "state": {
+                "file": "wiki/喵维斯设定.md",
+                "mode": "source",
+                "source": false
+              },
+              "icon": "lucide-file",
+              "title": "喵维斯设定"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "af3d1c381dd743a7",
+    "type": "split",
+    "children": [
+      {
+        "id": "e1697f0804c703cb",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "6dcfd333c6d93d49",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-folder-closed",
+              "title": "文件列表"
+            }
+          },
+          {
+            "id": "91f37de7b7c43e33",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "搜索"
+            }
+          },
+          {
+            "id": "6789451854f3ae43",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-bookmark",
+              "title": "书签"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "2064a797e3cf2dfa",
+    "type": "split",
+    "children": [
+      {
+        "id": "33c678d965d81c41",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "e3a9ee6fdfc83f41",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "反向链接"
+            }
+          },
+          {
+            "id": "a94019b1fd77198d",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "file": "USER_GUIDE.md",
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "出链"
+            }
+          },
+          {
+            "id": "9f719aae623c56d6",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "标签"
+            }
+          },
+          {
+            "id": "40f2715d092a8bbd",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "添加笔记属性"
+            }
+          },
+          {
+            "id": "14b0ec06c7ac86fe",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "file": "USER_GUIDE.md",
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "大纲"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300,
+    "collapsed": true
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:打开快速切换": false,
+      "graph:查看关系图谱": false,
+      "canvas:新建白板": false,
+      "daily-notes:打开/创建今天的日记": false,
+      "templates:插入模板": false,
+      "command-palette:打开命令面板": false,
+      "bases:新建数据库": false
+    }
+  },
+  "active": "25151c346ab96db2",
+  "lastOpenFiles": [
+    "wiki/index.md",
+    "家庭管家Wiki构建指南.md",
+    "wiki/喵维斯设定.md",
+    "wiki/管家记忆/已确认偏好.md",
+    "wiki/家庭日常/个人与家庭档案.md",
+    "raw/聊天记录/2026-11-20.md",
+    "raw/聊天记录/2026-11-19.md",
+    "记忆系统/metadata/入库/lock/owner.json",
+    "记忆系统/metadata/入库/batches/bb72d43169f65ab8b80649ae0cf62858d43f672b59b50e829e8c8bf68975cb2e.json",
+    "记忆系统/metadata/入库/batches/0b64df195d8f744fd85a6eb8fcf0b112d218f216ee286e8d7ff2168805c51c97.json.3ad36c28-c6d4-4059-9dab-5f2a2e05f48c.tmp",
+    "记忆系统/metadata/入库/journal.json",
+    "记忆系统/metadata/入库/batches/0b64df195d8f744fd85a6eb8fcf0b112d218f216ee286e8d7ff2168805c51c97.json",
+    "记忆系统/metadata/入库/batches/0b64df195d8f744fd85a6eb8fcf0b112d218f216ee286e8d7ff2168805c51c97.json.dbe5e53b-6525-43c8-a270-791e2283e941.tmp",
+    "记忆系统/metadata/入库/lock",
+    "记忆系统/metadata/入库/batches",
+    "记忆系统/metadata/入库",
+    "记忆系统/metadata",
+    "wiki/维护/报告/lint-2026-11-19.md",
+    "raw/聊天记录/2026-11-18.md",
+    "wiki/工作/2026-11-18-公司搬家经历.md",
+    "wiki/工作/工作档案.md",
+    "wiki/维护/报告/健康检查-2026-11-18.md",
+    "wiki/待办与维护.md",
+    "wiki/学习/2026-11-18-英伟达话题讨论.md",
+    "raw/聊天记录/2026-11-17.md",
+    "raw/聊天记录/2026-11-17/15-00-43.978-用户.md",
+    "wiki/维护/报告/lint-2026-11-18.md",
+    "raw/聊天记录/2026-11-17/15-00-51.819-贾维斯.md",
+    "raw/聊天记录/2026-11-17/15-00-59.203-贾维斯.md",
+    "raw/聊天记录/2026-11-17/15-46-12.912-用户.md",
+    "raw/聊天记录/2026-11-17/15-46-12.922-贾维斯.md",
+    "raw/聊天记录/2026-11-17/15-00-54.218-用户.md",
+    "wiki/用户档案索引.md",
+    "raw/聊天记录/回补-1794898843978-14e04092ffbb/00000004-assistant.md",
+    "raw/聊天记录/回补-1794898843978-14e04092ffbb/00000003-user.md",
+    "raw/聊天记录/回补-1794898843978-14e04092ffbb/00000002-assistant.md"
+  ]
+}

@@ -1,0 +1,8 @@
+collections:
+  meowvis-wiki:
+    path: /Users/edzhao/edzhaowrokspace/meowvis-desktop/记忆/wiki
+    pattern: "{家庭日常,物品与设备,健康,工作,学习,管家记忆}/**/*.md,待办与维护.md"
+models:
+  embed: hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf
+  generate: hf:tobil/qmd-query-expansion-1.7B-gguf/qmd-query-expansion-1.7B-q4_k_m.gguf
+  rerank: hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf
