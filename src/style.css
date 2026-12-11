@@ -93,3 +93,41 @@ dialog{z-index:50}
 @keyframes completion-flash{0%{opacity:0;transform:scale(.7)}28%{opacity:.86;transform:scale(1.08)}58%{opacity:.16;transform:scale(1.26)}100%{opacity:0;transform:scale(1.42)}}
 
 @media(max-width:1050px){.character-rig{width:min(58vw,560px);height:min(84vh,700px)}.mic{left:24px;top:auto;bottom:24px}.stop{right:24px;top:auto;bottom:24px}.icon-button{left:auto;right:24px;top:24px}.command{bottom:28px;width:min(46vw,430px)}}
+
+.audio-setting {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 12px 0;
+  border: 1px solid #236d83;
+}
+
+.audio-setting select {
+  width: 100%;
+  padding: 8px;
+  color: #dff8ff;
+  background: #031018;
+  border: 1px solid #236d83;
+}
+
+.audio-setting select:focus-visible {
+  outline: 1px solid #20c7ff;
+}
+
+.audio-setting small,
+.audio-setting button {
+  grid-column: 1 / -1;
+}
+
+.audio-setting small {
+  color: #8bb5c4;
+}
+
+.audio-setting small:empty {
+  display: none;
+}
+
+.audio-setting button {
+  justify-self: start;
+  margin: 0;
+}

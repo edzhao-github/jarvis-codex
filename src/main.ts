@@ -67,6 +67,7 @@ let permissionMode = storedPermissionMode();
 const savedThreadId = () => localStorage.getItem(`${THREAD_KEY_PREFIX}${workspace}`);
 let peer: RTCPeerConnection | null = null;
 let microphoneStream: MediaStream | null = null;
+let microphoneAnalyserSource: MediaStreamAudioSourceNode | null = null;
 let microphoneMuted = false;
 let remoteStream: MediaStream | null = null;
 let audioContext: AudioContext | null = null;
@@ -86,6 +87,8 @@ let voiceStartRequest: Promise<DirectVoice> | null = null;
 let voiceStopRequest: Promise<void> | null = null;
 let voiceHasUserInput = false;
 let recoverableColdStartError = false;
+const microphoneKey = "jarvis.voice.microphone";
+const speakerKey = "jarvis.voice.speaker";
 const voiceAudio = new Audio();
 voiceAudio.autoplay = true;
 let mapReplyMuted = false;
@@ -183,7 +186,14 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
   </footer>
   <div id="degraded-banner" class="degraded-banner" hidden><b>JARVIS VOICE NOTICE</b><span id="degraded-copy">首次使用请允许麦克风和语音识别。</span></div>
   <dialog id="approval"><h2>高风险操作确认</h2><p id="approval-copy">Codex 请求执行需要确认的动作。</p><div><button id="deny">拒绝</button><button id="approve">允许一次</button></div></dialog>
-  <dialog id="settings-dialog"><h2>JARVIS SYSTEM</h2><dl><dt>Wake phrase</dt><dd>嗨 Jarvis / Hey Jarvis</dd><dt>Wake listener</dt><dd id="wake-auth">检测中</dd><dt>Codex thread</dt><dd id="thread-id">—</dd><dt>Workspace</dt><dd id="workspace">—</dd><dt>Permission</dt><dd id="permission-mode-label">—</dd><dt>Voice kernel</dt><dd id="voice-auth">检测中</dd></dl><label class="workspace-setting">工作目录<input id="workspace-setting" autocomplete="off" spellcheck="false"></label>${MAP_ENABLED ? `<label class="workspace-setting map-city-setting">地图默认城市<input id="map-city-setting" maxlength="30" autocomplete="off" spellcheck="false"></label>` : ""}<fieldset class="permission-setting"><legend>Codex 操作权限</legend><label><input type="radio" name="permission-mode" value="safe"><span><b>安全模式</b><small>超出当前目录或高风险操作时询问</small></span></label><label class="recommended"><input type="radio" name="permission-mode" value="auto"><span><b>自动办公</b><small>当前目录内自主执行，越界操作直接阻止</small></span><em>推荐</em></label><label class="danger"><input type="radio" name="permission-mode" value="full"><span><b>完全访问</b><small>不限制目录且不询问，请谨慎使用</small></span></label></fieldset><p>权限切换会停止当前任务并重建 Codex 运行时，但会继续使用当前工作目录保存的 thread。</p><p>修改工作目录后，下次重启 Jarvis 生效。每个工作目录会续接自己的 Codex thread。</p><p>“新开线程”会结束当前任务并创建一个全新的 Codex thread；原线程仍保留在 Codex 历史记录中。</p><p>唤醒词在本机识别；Jarvis 页面通过 Codex app-server V3 WebRTC 进入官方 Voice 线程。认证复用本机 Codex 登录，不读取凭据、不模拟点击，也不建立第二套 GPT-Live。</p><div class="settings-actions"><button id="new-thread" class="new-thread">＋ 新开线程</button><span></span><button id="save-settings">保存</button><button id="close-settings">关闭</button></div></dialog>
+  <dialog id="settings-dialog"><h2>JARVIS SYSTEM</h2><dl><dt>Wake phrase</dt><dd>嗨 Jarvis / Hey Jarvis</dd><dt>Wake listener</dt><dd id="wake-auth">检测中</dd><dt>Codex thread</dt><dd id="thread-id">—</dd><dt>Workspace</dt><dd id="workspace">—</dd><dt>Permission</dt><dd id="permission-mode-label">—</dd><dt>Voice kernel</dt><dd id="voice-auth">检测中</dd></dl><label class="workspace-setting">工作目录<input id="workspace-setting" autocomplete="off" spellcheck="false"></label>${MAP_ENABLED ? `<label class="workspace-setting map-city-setting">地图默认城市<input id="map-city-setting" maxlength="30" autocomplete="off" spellcheck="false"></label>` : ""}<fieldset class="audio-setting">
+    <legend>通话音频</legend>
+    <label class="workspace-setting">麦克风<select id="microphone-setting"><option value="">跟随系统</option></select></label>
+    <label class="workspace-setting">扬声器<select id="speaker-setting"><option value="">跟随系统</option></select></label>
+    <button id="load-audio-devices" type="button" hidden>授权并加载设备</button>
+    <small id="audio-device-status" aria-live="polite"></small>
+    <small>保存后立即切换。唤醒词监听使用系统默认麦克风。</small>
+  </fieldset><fieldset class="permission-setting"><legend>Codex 操作权限</legend><label><input type="radio" name="permission-mode" value="safe"><span><b>安全模式</b><small>超出当前目录或高风险操作时询问</small></span></label><label class="recommended"><input type="radio" name="permission-mode" value="auto"><span><b>自动办公</b><small>当前目录内自主执行，越界操作直接阻止</small></span><em>推荐</em></label><label class="danger"><input type="radio" name="permission-mode" value="full"><span><b>完全访问</b><small>不限制目录且不询问，请谨慎使用</small></span></label></fieldset><p>权限切换会停止当前任务并重建 Codex 运行时，但会继续使用当前工作目录保存的 thread。</p><p>修改工作目录后，下次重启 Jarvis 生效。每个工作目录会续接自己的 Codex thread。</p><p>“新开线程”会结束当前任务并创建一个全新的 Codex thread；原线程仍保留在 Codex 历史记录中。</p><p>唤醒词在本机识别；Jarvis 页面通过 Codex app-server V3 WebRTC 进入官方 Voice 线程。认证复用本机 Codex 登录，不读取凭据、不模拟点击，也不建立第二套 GPT-Live。</p><div class="settings-actions"><button id="new-thread" class="new-thread">＋ 新开线程</button><span></span><button id="save-settings">保存</button><button id="close-settings">关闭</button></div></dialog>
 </main>`;
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
@@ -1178,9 +1188,15 @@ function attachAnalyser(stream: MediaStream, target: "microphone" | "remote") {
   audioContext ??= new AudioContext();
   const analyser = audioContext.createAnalyser();
   analyser.fftSize = meterSamples.length;
-  audioContext.createMediaStreamSource(stream).connect(analyser);
-  if (target === "microphone") microphoneAnalyser = analyser;
-  else remoteAnalyser = analyser;
+  const source = audioContext.createMediaStreamSource(stream);
+  source.connect(analyser);
+  if (target === "microphone") {
+    microphoneAnalyserSource?.disconnect();
+    microphoneAnalyserSource = source;
+    microphoneAnalyser = analyser;
+  } else {
+    remoteAnalyser = analyser;
+  }
 }
 
 function cleanupPeer() {
@@ -1200,6 +1216,8 @@ function cleanupPeer() {
   remoteStream = null;
   voiceAudio.pause();
   voiceAudio.srcObject = null;
+  microphoneAnalyserSource?.disconnect();
+  microphoneAnalyserSource = null;
   microphoneAnalyser = null;
   remoteAnalyser = null;
   lastSpeakerActivity = -Infinity;
@@ -1218,12 +1236,13 @@ function isNotAllowedError(error: unknown) {
     : String(error).includes("NotAllowedError");
 }
 
-async function acquireMicrophone(coldStart: boolean) {
+async function acquireMicrophone(coldStart: boolean, deviceId: string) {
   const attempts = coldStart ? 6 : 1;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       return await navigator.mediaDevices.getUserMedia({
         audio: {
+          ...(deviceId && { deviceId: { exact: deviceId } }),
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
@@ -1236,6 +1255,51 @@ async function acquireMicrophone(coldStart: boolean) {
     }
   }
   throw new Error("麦克风初始化失败");
+}
+
+async function switchLiveMicrophone(connection: RTCPeerConnection, deviceId: string) {
+  const previousStream = microphoneStream;
+  const previousTrack = previousStream?.getAudioTracks()[0];
+  const sender = connection.getSenders().find(candidate => candidate.track === previousTrack);
+  if (!previousStream || !previousTrack || !sender) throw new Error("找不到当前通话的麦克风音轨");
+
+  const stream = await acquireMicrophone(false, deviceId);
+  try {
+    const track = stream.getAudioTracks()[0];
+    if (!track) throw new Error("新设备没有麦克风音轨");
+    if (connection !== peer || previousStream !== microphoneStream) return;
+    track.enabled = false;
+    await sender.replaceTrack(track);
+    if (connection !== peer || previousStream !== microphoneStream) return;
+    microphoneStream = stream;
+    previousStream.getTracks().forEach(previous => previous.stop());
+    syncMicrophone();
+    attachAnalyser(stream, "microphone");
+  } finally {
+    if (stream !== microphoneStream) stream.getTracks().forEach(track => track.stop());
+  }
+}
+
+async function applyLiveVoiceDevices(microphoneId: string, speakerId: string) {
+  const errors: string[] = [];
+  const connection = peer;
+  if (microphoneId !== (localStorage.getItem(microphoneKey) ?? "")) {
+    try {
+      if (connection) await switchLiveMicrophone(connection, microphoneId);
+      localStorage.setItem(microphoneKey, microphoneId);
+    } catch (error) {
+      errors.push(`麦克风切换失败，原选择已保留。${String(error)}`);
+    }
+  }
+  if (speakerId !== (localStorage.getItem(speakerKey) ?? "")) {
+    try {
+      if (voiceAudio.sinkId !== speakerId) await voiceAudio.setSinkId(speakerId);
+      localStorage.setItem(speakerKey, speakerId);
+    } catch (error) {
+      errors.push(`扬声器切换失败，原选择已保留。${String(error)}`);
+    }
+  }
+  return errors;
 }
 
 async function startDirectVoice({ coldStart = false } = {}) {
@@ -1264,17 +1328,40 @@ async function startDirectVoice({ coldStart = false } = {}) {
       );
       await sleep(900);
     }
+    const microphoneId = localStorage.getItem(microphoneKey) ?? "";
+    const speakerId = localStorage.getItem(speakerKey) ?? "";
+    const deviceNotices = new Set<string>();
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let requestedVoice = false;
       let voiceStarted = false;
       try {
         controller.signal.throwIfAborted();
-        const stream = await acquireMicrophone(coldStart);
+        const stream = await acquireMicrophone(coldStart, microphoneId).catch((error) => {
+          if (!microphoneId || !(error instanceof DOMException) ||
+              !["NotFoundError", "OverconstrainedError"].includes(error.name)) throw error;
+          controller.signal.throwIfAborted();
+          deviceNotices.add("所选麦克风不可用，已使用系统默认麦克风");
+          return acquireMicrophone(coldStart, "");
+        });
         if (controller.signal.aborted) {
           stream.getTracks().forEach(track => track.stop());
           controller.signal.throwIfAborted();
         }
         microphoneStream = stream;
+        if (typeof voiceAudio.setSinkId === "function") {
+          if (voiceAudio.sinkId !== speakerId) {
+            try {
+              await voiceAudio.setSinkId(speakerId);
+            } catch (error) {
+              if (!speakerId) throw error;
+              if (voiceAudio.sinkId) await voiceAudio.setSinkId("");
+              deviceNotices.add("所选扬声器不可用，已使用系统默认扬声器");
+            }
+          }
+        } else if (speakerId) {
+          deviceNotices.add("当前系统仅支持系统默认扬声器");
+        }
+        controller.signal.throwIfAborted();
         attachAnalyser(microphoneStream, "microphone");
 
         const connection = new RTCPeerConnection();
@@ -1350,7 +1437,7 @@ async function startDirectVoice({ coldStart = false } = {}) {
     setMode("listening");
     triggerCharacterAction("acknowledge");
     setWorker("orchestrator", "Official Voice online");
-    response.textContent = "Codex 官方 Voice 已上线。";
+    response.textContent = ["Codex 官方 Voice 已上线。", ...deviceNotices].join(" ");
   } catch (error) {
     cleanupPeer();
     if (controller.signal.aborted) return;
@@ -1554,10 +1641,73 @@ function syncPermissionControls() {
   $("#permission-mode-label").textContent = permissionLabels[permissionMode];
 }
 
+const microphoneSetting = $<HTMLSelectElement>("#microphone-setting");
+const speakerSetting = $<HTMLSelectElement>("#speaker-setting");
+const audioDeviceStatus = $("#audio-device-status");
+const loadAudioDevices = $<HTMLButtonElement>("#load-audio-devices");
+const saveSettings = $<HTMLButtonElement>("#save-settings");
+let audioDeviceRefresh = 0;
+
+function renderAudioDeviceOptions(select: HTMLSelectElement, devices: MediaDeviceInfo[], selectedId: string) {
+  select.replaceChildren(new Option("跟随系统", ""));
+  for (const device of devices) {
+    if (device.deviceId && device.deviceId !== "default" && device.label) {
+      select.add(new Option(device.label, device.deviceId));
+    }
+  }
+  if (selectedId && !Array.from(select.options).some(option => option.value === selectedId)) {
+    select.add(new Option("已保存的设备（当前不可用）", selectedId));
+  }
+  select.value = selectedId;
+}
+
+async function refreshAudioDevices() {
+  const refresh = ++audioDeviceRefresh;
+  const canSelectSpeaker = typeof voiceAudio.setSinkId === "function";
+  speakerSetting.disabled = !canSelectSpeaker;
+  const devices = await navigator.mediaDevices?.enumerateDevices().catch(() => []) ?? [];
+  if (!settings.open || saveSettings.disabled || refresh !== audioDeviceRefresh) return;
+  const microphones = devices.filter(device => device.kind === "audioinput");
+  const speakers = devices.filter(device => device.kind === "audiooutput");
+  renderAudioDeviceOptions(microphoneSetting, microphones, microphoneSetting.value);
+  renderAudioDeviceOptions(speakerSetting, speakers, speakerSetting.value);
+  const needsPermission = !microphones.some(device => device.label && device.deviceId);
+  loadAudioDevices.hidden = !needsPermission || !navigator.mediaDevices;
+  audioDeviceStatus.textContent = [
+    needsPermission ? "允许访问麦克风后可加载设备列表。" : "",
+    canSelectSpeaker ? "" : "当前系统仅支持系统默认扬声器。",
+  ].filter(Boolean).join(" ");
+}
+
+loadAudioDevices.addEventListener("click", async () => {
+  loadAudioDevices.disabled = true;
+  try {
+    if (currentWindow && await invoke<string>("request_microphone_permission") !== "authorized") {
+      throw new Error("请在 macOS 系统设置中允许 Jarvis 访问麦克风。");
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    try {
+      await refreshAudioDevices();
+    } finally {
+      stream.getTracks().forEach(track => track.stop());
+    }
+  } catch (error) {
+    audioDeviceStatus.textContent = `无法加载音频设备：${String(error)}`;
+  } finally {
+    loadAudioDevices.disabled = false;
+  }
+});
+navigator.mediaDevices?.addEventListener("devicechange", () => {
+  if (settings.open) void refreshAudioDevices();
+});
+
 $("#settings").addEventListener("click", () => {
   syncPermissionControls();
   if (MAP_ENABLED) $<HTMLInputElement>("#map-city-setting").value = mapCity;
+  renderAudioDeviceOptions(microphoneSetting, [], localStorage.getItem(microphoneKey) ?? "");
+  renderAudioDeviceOptions(speakerSetting, [], localStorage.getItem(speakerKey) ?? "");
   settings.showModal();
+  void refreshAudioDevices();
 });
 $("#close-settings").addEventListener("click", () => settings.close());
 $("#new-thread").addEventListener("click", async () => {
@@ -1601,13 +1751,40 @@ $("#new-thread").addEventListener("click", async () => {
     await armWakeListener();
   }
 });
-$("#save-settings").addEventListener("click", async () => {
+saveSettings.addEventListener("click", async () => {
+  if (saveSettings.disabled) return;
+  saveSettings.disabled = true;
+  try {
+    await saveJarvisSettings();
+  } finally {
+    saveSettings.disabled = false;
+  }
+});
+
+async function saveJarvisSettings() {
   const nextWorkspace = ($("#workspace-setting") as HTMLInputElement).value.trim();
   if (!nextWorkspace) return;
   const selectedPermission = document.querySelector<HTMLInputElement>(
     'input[name="permission-mode"]:checked',
   )?.value as PermissionMode | undefined;
   const nextPermission = selectedPermission ?? permissionMode;
+  const microphoneId = microphoneSetting.value;
+  const speakerId = speakerSetting.disabled ? localStorage.getItem(speakerKey) ?? "" : speakerSetting.value;
+  const audioChanged = microphoneId !== (localStorage.getItem(microphoneKey) ?? "") ||
+    speakerId !== (localStorage.getItem(speakerKey) ?? "");
+  if (audioChanged) {
+    if (voiceStartInFlight || voiceStopRequest) {
+      audioDeviceStatus.textContent = "正在连接或结束通话，请稍后再保存音频设置。";
+      return;
+    }
+    audioDeviceStatus.textContent = "正在应用音频设置…";
+    const errors = await applyLiveVoiceDevices(microphoneId, speakerId);
+    if (errors.length) {
+      audioDeviceStatus.textContent = errors.join(" ");
+      return;
+    }
+    response.textContent = "通话音频设置已保存。";
+  }
   if (MAP_ENABLED) {
     const nextCity = $<HTMLInputElement>("#map-city-setting").value.normalize("NFKC").trim() || DEFAULT_MAP_CITY;
     if (nextCity !== mapCity) {
@@ -1637,7 +1814,7 @@ $("#save-settings").addEventListener("click", async () => {
     await armWakeListener();
   }
   settings.close();
-});
+}
 for (const [selector, approved] of [["#approve", true], ["#deny", false]] as const) {
   $(selector).addEventListener("click", async () => { await invoke("resolve_server_request", { requestId: approvalId, approved }); approval.close(); });
 }

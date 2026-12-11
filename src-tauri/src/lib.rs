@@ -1451,6 +1451,43 @@ pub fn search_wiki_from_cli(query: &str) -> Result<String, String> {
         .join("\n\n"))
 }
 
+#[cfg(target_os = "macos")]
+fn restore_voice_speaker_without_click(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{class, msg_send, sel};
+    use std::ffi::CStr;
+
+    window.with_webview(|webview| unsafe {
+        // A voice wake has no click event. Let this WebView restore the speaker
+        // the user chose in Jarvis without changing the system audio route.
+        let preferences_class = class!(WKPreferences);
+        let supports_features: Bool =
+            msg_send![preferences_class, respondsToSelector: sel!(_features)];
+        if !supports_features.as_bool() {
+            return;
+        }
+        let view = webview.inner().cast::<AnyObject>();
+        let configuration: *mut AnyObject = msg_send![view, configuration];
+        let preferences: *mut AnyObject = msg_send![configuration, preferences];
+        let supports_setting: Bool =
+            msg_send![preferences, respondsToSelector: sel!(_setEnabled:forFeature:)];
+        if !supports_setting.as_bool() {
+            return;
+        }
+        let features: *mut AnyObject = msg_send![preferences_class, _features];
+        let count: usize = msg_send![features, count];
+        for index in 0..count {
+            let feature: *mut AnyObject = msg_send![features, objectAtIndex: index];
+            let key: *mut AnyObject = msg_send![feature, key];
+            let key: *const std::ffi::c_char = msg_send![key, UTF8String];
+            if !key.is_null() && CStr::from_ptr(key) == c"SpeakerSelectionRequiresUserGesture" {
+                let _: () = msg_send![preferences, _setEnabled: Bool::NO, forFeature: feature];
+                break;
+            }
+        }
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let arguments: Vec<String> = std::env::args().collect();
@@ -1507,6 +1544,8 @@ pub fn run() {
             ))?;
             let _ = app.autolaunch().enable();
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "macos")]
+                restore_voice_speaker_without_click(&window)?;
                 if background_start {
                     let _ = window.hide();
                 } else {
